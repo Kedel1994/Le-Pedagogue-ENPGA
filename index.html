@@ -13,8 +13,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
 header{background:var(--navy);color:#fff;padding:18px 16px 14px;border-bottom:5px solid var(--red)}
 header h1{margin:0;font:600 1.3rem/1.2 var(--serif)}
 header p{margin:4px 0 0;font:italic 400 1rem var(--serif);opacity:.85}
-#nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
-#nav button{flex:none;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font:600 .9rem var(--sans);color:var(--navy)}
+#nav{display:flex;flex-direction:column;gap:6px;position:fixed;top:0;left:0;bottom:0;width:80%;max-width:300px;padding:16px 12px;background:#fff;overflow-y:auto;transform:translateX(-105%);visibility:hidden;transition:transform .2s;z-index:15;box-shadow:2px 0 12px rgba(0,0,0,.2)}#nav.open{transform:none;visibility:visible}@media(prefers-reduced-motion:reduce){#nav{transition:none}}#ov{display:none;position:fixed;inset:0;background:rgba(10,20,40,.5);z-index:14}#bar{display:none;position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);align-items:center;gap:10px;padding:8px 12px}#bar b{font:600 1.05rem var(--serif);color:var(--navy)}#burger{border:1px solid var(--line);background:#fff;border-radius:8px;width:44px;height:44px;font-size:1.4rem;color:var(--navy)}.btn svg{vertical-align:-3px;margin-right:4px}
+#nav button{text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:12px 14px;font:600 .95rem var(--sans);color:var(--navy)}
 #nav button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
 main{padding:14px;max-width:980px;margin:auto}
 h2{font:600 1.25rem var(--serif);margin:0 0 12px;color:var(--navy)}
@@ -47,7 +47,7 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
 .grid2{display:grid;gap:10px;grid-template-columns:1fr 1fr}
 :focus-visible{outline:3px solid #6B8FD8;outline-offset:2px}
 #auth{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;padding:14px;z-index:20;overflow:auto}#auth .card{width:min(420px,100%);margin:0}#who{margin-top:8px;font-size:.85rem}
-@media print{#nav,.tools,.noprint,.btn{display:none!important}body{background:#fff}header{background:#fff;color:var(--navy)}.card{border:0}}
+@media print{#nav,#bar,#ov,.tools,.noprint,.btn{display:none!important}body{background:#fff}header{background:#fff;color:var(--navy)}.card{border:0}}
 </style>
 </head>
 <body>
@@ -62,6 +62,8 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
 <label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
 <p id="amsg" class="ko" role="alert"></p>
 <div class="row"><button class="btn alt" data-signup>Créer un compte</button><button class="btn" data-login>Se connecter</button></div></div></div>
+<div id="bar" class="noprint"><button id="burger" data-burger aria-label="Menu" aria-expanded="false">☰</button><b id="ttl"></b></div>
+<div id="ov"></div>
 <nav id="nav" aria-label="Modules"></nav>
 <main id="app"></main>
 <dialog id="dlg"></dialog>
@@ -69,7 +71,7 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import{getDatabase,ref,set,get,remove,onValue}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import{getDatabase,ref,set,get,remove,onValue,push,query,limitToLast}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 const app=initializeApp({apiKey:"AIzaSyDcDvpdgE9Afke0FO87yf73wwJfKDMf0n4",authDomain:"enpga-51595.firebaseapp.com",databaseURL:"https://enpga-51595-default-rtdb.firebaseio.com",projectId:"enpga-51595",storageBucket:"enpga-51595.firebasestorage.app",messagingSenderId:"181641667354",appId:"1:181641667354:web:b50e9f4242d3ed402e42a3"});
 const auth=getAuth(app),db=getDatabase(app);
 const fail=e=>alert(/permission/i.test(e.message||e.code)?'Action non autorisée pour votre rôle.':'Erreur : '+(e.message||e));
@@ -80,7 +82,12 @@ const RD={directeur:COLS,secretaire:COLS.filter(c=>c!=='payments'),econome:['stu
 const WR={directeur:COLS,secretaire:COLS.filter(c=>c!=='payments'),econome:['payments'],professeur:['grades','presences']};
 const ROLES=['attente','directeur','secretaire','econome','professeur'];
 const L={attente:'En attente',directeur:'Directeur',secretaire:'Secrétaire',econome:'Économe',professeur:'Professeur'};
-let me=null,signupName='',USERS={};
+const TT={students:'Étudiants',staff:'Personnel',courses:'Cours',grades:'Notes',payments:'Finances',admissions:'Admissions',presences:'Présences',stages:'Stages pédagogiques',memoires:'Mémoires',diplomes:'Diplômes'};
+const IC={e:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',d:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'};
+const menu=o=>{$('#nav').classList.toggle('open',o);$('#ov').style.display=o?'block':'none';$('#burger').setAttribute('aria-expanded',o)};
+const desc=(m,r)=>S[m]?S[m].cols.slice(0,3).map(k=>FMT[k]?FMT[k](r[k]):r[k]).join(' · '):'';
+const log=(a,m,r)=>push(ref(db,'audit'),{t:Date.now(),uid:me.uid,nom:me.nom,role:me.role,action:a,module:m,detail:typeof r==='string'?r:desc(m,r)}).catch(()=>{});
+let me=null,signupName='',USERS={},AUD=[];
 const can=n=>(WR[me.role]||[]).includes(n);
 const has=n=>(RD[me.role]||[]).includes(n);
 let DB={students:[],staff:[],courses:[],grades:[],payments:[],admissions:[],presences:[],stages:[],memoires:[],diplomes:[]};
@@ -132,16 +139,18 @@ const label=(n,k)=>S[n].f.find(x=>x[0]===k)[1];
 const opts=o=>(typeof o==='function'?o():o).map(x=>Array.isArray(x)?x:[x,x]);
 const isSel=t=>Array.isArray(t)||typeof t==='function';
 
-const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Finances'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['users','Utilisateurs'],['backup','Données']];
+const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Finances'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['users','Utilisateurs'],['audit','Journal d’audit'],['backup','Données']];
 let view='dash',bs='',bp=PER[0];
 
 function render(){
- $('#nav').innerHTML=NAV.filter(([k])=>k==='dash'||(k==='bulletin'?has('grades'):k==='backup'||k==='users'?me.role==='directeur':has(k))).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
+ $('#nav').innerHTML=NAV.filter(([k])=>k==='dash'||(k==='bulletin'?has('grades'):k==='backup'||k==='users'||k==='audit'?me.role==='directeur':has(k))).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
+ $('#ttl').textContent=(NAV.find(x=>x[0]===view)||[])[1]||'';
  const a=$('#app');
  if(view==='dash')a.innerHTML=dash();
  else if(S[view])a.innerHTML=list(view);
  else if(view==='bulletin')a.innerHTML=bulletin();
  else if(view==='users')a.innerHTML=usersView();
+ else if(view==='audit')a.innerHTML=auditView();
  else a.innerHTML=backup();
 }
 
@@ -164,7 +173,7 @@ function list(n){
  const head=s.cols.map(k=>`<th>${esc(label(n,k))}</th>`).join('')+'<th></th>';
  const body=rows.map(r=>{
   const t=s.cols.map(k=>cell(k,r[k])).join(' ').toLowerCase();
-  return `<tr data-t="${esc(t)}">${s.cols.map(k=>`<td>${cell(k,r[k])}</td>`).join('')}${can(n)?`<td class="act">${n==='admissions'&&r.decision==='Admis'?`<button class="btn sm" data-enr="${r.id}">Inscrire</button>`:''}<button class="btn alt sm" data-edit="${n}:${r.id}">Modifier</button><button class="btn del sm" data-del="${n}:${r.id}">Supprimer</button></td>`:'<td></td>'}</tr>`}).join('');
+  return `<tr data-t="${esc(t)}">${s.cols.map(k=>`<td>${cell(k,r[k])}</td>`).join('')}${can(n)?`<td class="act">${n==='admissions'&&r.decision==='Admis'?`<button class="btn sm" data-enr="${r.id}">Inscrire</button>`:''}<button class="btn alt sm" data-edit="${n}:${r.id}" title="Modifier">${IC.e}Modifier</button><button class="btn del sm" data-del="${n}:${r.id}" title="Supprimer">${IC.d}Supprimer</button></td>`:'<td></td>'}</tr>`}).join('');
  return `<h2>${esc(({students:'Étudiants',staff:'Personnel',courses:'Cours',grades:'Notes',payments:'Finances',admissions:'Admissions',presences:'Présences',stages:'Stages pédagogiques',memoires:'Mémoires',diplomes:'Diplômes'})[n])}</h2>
  <div class="tools"><input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher">${can(n)?`<button class="btn" data-add="${n}">Ajouter</button>`:''}</div>
  ${rows.length?`<div class="wrap card" style="padding:0"><table><thead><tr>${head}</tr></thead><tbody id="tb">${body}</tbody></table></div>`:`<p class="empty">Aucun enregistrement. Touchez « Ajouter » pour créer ${/^[aeiouéÉ]/.test(s.one)?'un':'un'} ${esc(s.one)}.</p>`}
@@ -185,7 +194,7 @@ function openForm(n,id){
   const o=Object.fromEntries(new FormData(e.target));
   s.f.forEach(([k,,t])=>{if(t==='number')o[k]=o[k]===''?'':Number(o[k])});
   let rec;if(id){Object.assign(r,o);rec=r}else{rec={id:uid(),...o};DB[n].push(rec)}
-  put(n,rec);d.close();render()};
+  put(n,rec);log(id?'Modification':'Ajout',n,rec);d.close();render()};
  d.showModal();
 }
 
@@ -194,13 +203,14 @@ function del(n,id){
  const kill=(c,f)=>DB[c].filter(f).forEach(x=>rm(c,x.id));
  if(n==='students')['grades','payments','presences','stages','memoires','diplomes'].forEach(c=>kill(c,x=>x.student===id));
  if(n==='courses')kill('grades',x=>x.course===id);
+ const r=find(n,id);if(r)log('Suppression',n,r);
  rm(n,id);
 }
 
 function enroll(id){
  const c=find('admissions',id);if(!c)return;
  const st={id:uid(),matricule:S.students.def.matricule(),nom:c.nom,prenom:c.prenom,sexe:'',filiere:c.filiere,tel:c.tel||''};DB.students.push(st);put('students',st);
- c.decision='Inscrit';put('admissions',c);view='students';render();
+ c.decision='Inscrit';put('admissions',c);log('Inscription depuis les admissions','students',st);view='students';render();
  alert('Étudiant inscrit. Touchez « Modifier » pour compléter sa fiche.');
 }
 
@@ -229,11 +239,12 @@ function backup(){
 document.addEventListener('click',e=>{
  const t=e.target.closest('button,label');if(!t)return;
  const d=t.dataset;
- if(d.v){view=d.v;render();if(view==='users')loadUsers()}
+ if(d.v){view=d.v;menu(false);render();if(view==='users')loadUsers();if(view==='audit')loadAudit()}
  else if(d.add)openForm(d.add);
  else if(d.edit){const [n,id]=d.edit.split(':');openForm(n,id)}
  else if(d.del){const [n,id]=d.del.split(':');del(n,id)}
  else if(d.enr)enroll(d.enr);
+ else if('burger' in d)menu(!$('#nav').classList.contains('open'));
  else if('login' in d)doAuth(0);
  else if('signup' in d)doAuth(1);
  else if('out' in d)signOut(auth).then(()=>location.reload());
@@ -245,12 +256,13 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const d=e.target.dataset;
- if(d.ur)set(ref(db,'users/'+d.ur+'/role'),e.target.value).then(loadUsers).catch(fail);
+ if(d.ur){const v=e.target.value,nm=(USERS[d.ur]||{}).nom;set(ref(db,'users/'+d.ur+'/role'),v).then(()=>{log('Changement de rôle','Utilisateurs',nm+' → '+L[v]);loadUsers()}).catch(fail)}
  if(d.b==='s'){bs=e.target.value;render()}
  if(d.b==='p'){bp=e.target.value;render()}
  if('imp' in d){const f=e.target.files[0];if(!f)return;const r=new FileReader();
-  r.onload=()=>{try{const o=JSON.parse(r.result);if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return;COLS.forEach(k=>{const m={};(o[k]||[]).forEach(x=>m[x.id]=x);set(ref(db,'data/'+k),m).catch(fail)})}catch(x){alert('Fichier invalide.')}};r.readAsText(f)}
+  r.onload=()=>{try{const o=JSON.parse(r.result);if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return;COLS.forEach(k=>{const m={};(o[k]||[]).forEach(x=>m[x.id]=x);set(ref(db,'data/'+k),m).catch(fail)});log('Import','Données','Restauration d’une sauvegarde')}catch(x){alert('Fichier invalide.')}};r.readAsText(f)}
 });
+$('#ov').onclick=()=>menu(false);
 const ERR={'auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/invalid-email':'Adresse e-mail invalide.','auth/email-already-in-use':'Cette adresse a déjà un compte.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/network-request-failed':'Pas de connexion Internet.','auth/missing-password':'Entrez votre mot de passe.','auth/operation-not-allowed':'Activez « E-mail/Mot de passe » dans Firebase.'};
 async function doAuth(up){
  const m=$('#amsg');m.textContent='';
@@ -264,12 +276,19 @@ function usersView(){
  const rows=Object.entries(USERS).map(([u,x])=>`<tr><td>${esc(x.nom)}</td><td>${esc(x.email)}</td><td><select data-ur="${u}" ${u===me.uid?'disabled':''} aria-label="Rôle">${ROLES.map(r=>`<option value="${r}" ${r===x.role?'selected':''}>${L[r]}</option>`).join('')}</select></td></tr>`).join('');
  return `<h2>Utilisateurs</h2><p>Les nouveaux comptes restent « En attente » jusqu’à ce que vous leur attribuiez un rôle.</p><div class="wrap card" style="padding:0"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-function showAuth(){me=null;$('#auth').style.display='flex';$('#nav').innerHTML='';$('#app').innerHTML='';$('#who').innerHTML=''}
+async function loadAudit(){try{AUD=Object.values((await get(query(ref(db,'audit'),limitToLast(200)))).val()||{}).sort((a,b)=>b.t-a.t)}catch(e){fail(e)}render()}
+function auditView(){
+ const rows=AUD.map(x=>`<tr data-t="${esc((x.nom+' '+x.action+' '+(TT[x.module]||x.module)+' '+x.detail).toLowerCase())}"><td>${new Date(x.t).toLocaleString('fr-FR')}</td><td>${esc(x.nom)} (${esc(L[x.role]||x.role)})</td><td>${esc(x.action)}</td><td>${esc(TT[x.module]||x.module)}</td><td>${esc(x.detail)}</td></tr>`).join('');
+ return `<h2>Journal d’audit</h2><div class="tools"><input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher"><button class="btn alt" data-v="audit">Actualiser</button></div>
+ ${AUD.length?`<div class="wrap card" style="padding:0"><table><thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Module</th><th>Détail</th></tr></thead><tbody id="tb">${rows}</tbody></table></div><p class="empty">Les 200 dernières actions sont affichées.</p>`:'<p class="empty">Aucune action enregistrée.</p>'}`;
+}
+function showAuth(){me=null;$('#bar').style.display='none';menu(false);$('#auth').style.display='flex';$('#nav').innerHTML='';$('#app').innerHTML='';$('#who').innerHTML=''}
 function start(){
  $('#auth').style.display='none';
  $('#who').innerHTML=`${esc(me.nom)} · ${L[me.role]||''} <button class="btn alt sm" data-out>Déconnexion</button>`;
  onValue(ref(db,'users/'+me.uid+'/role'),s=>{if(s.val()!==me.role)location.reload()});
- if(!RD[me.role]){$('#nav').innerHTML='';$('#app').innerHTML='<div class="card"><h2>Compte en attente</h2><p>Votre compte est créé. Le directeur doit vous attribuer un rôle ; cette page se mettra à jour automatiquement.</p></div>';return}
+ if(!RD[me.role]){$('#bar').style.display='none';$('#nav').innerHTML='';$('#app').innerHTML='<div class="card"><h2>Compte en attente</h2><p>Votre compte est créé. Le directeur doit vous attribuer un rôle ; cette page se mettra à jour automatiquement.</p></div>';return}
+ $('#bar').style.display='flex';log('Connexion','Session','');
  RD[me.role].forEach(n=>onValue(ref(db,'data/'+n),s=>{DB[n]=Object.values(s.val()||{});render()},fail));
  render();
 }
