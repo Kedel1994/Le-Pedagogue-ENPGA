@@ -60,6 +60,7 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
 <label for="nm">Nom complet (nouveau compte seulement)</label><input id="nm" autocomplete="name">
 <label for="em">E-mail</label><input id="em" type="email" autocomplete="username">
 <label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
+<p><button class="btn alt sm" data-forgot>Mot de passe oublié ?</button></p>
 <p id="amsg" class="ko" role="alert"></p>
 <div class="row"><button class="btn alt" data-signup>Créer un compte</button><button class="btn" data-login>Se connecter</button></div></div></div>
 <div id="bar" class="noprint"><button id="burger" data-burger aria-label="Menu" aria-expanded="false">☰</button><b id="ttl"></b></div>
@@ -70,7 +71,7 @@ label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
 
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import{getDatabase,ref,set,get,remove,onValue,push,query,limitToLast}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 const app=initializeApp({apiKey:"AIzaSyDcDvpdgE9Afke0FO87yf73wwJfKDMf0n4",authDomain:"enpga-51595.firebaseapp.com",databaseURL:"https://enpga-51595-default-rtdb.firebaseio.com",projectId:"enpga-51595",storageBucket:"enpga-51595.firebasestorage.app",messagingSenderId:"181641667354",appId:"1:181641667354:web:b50e9f4242d3ed402e42a3"});
 const auth=getAuth(app),db=getDatabase(app);
@@ -139,16 +140,17 @@ const label=(n,k)=>S[n].f.find(x=>x[0]===k)[1];
 const opts=o=>(typeof o==='function'?o():o).map(x=>Array.isArray(x)?x:[x,x]);
 const isSel=t=>Array.isArray(t)||typeof t==='function';
 
-const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Finances'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['users','Utilisateurs'],['audit','Journal d’audit'],['backup','Données']];
+const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Finances'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['account','Mon compte'],['users','Utilisateurs'],['audit','Journal d’audit'],['backup','Données']];
 let view='dash',bs='',bp=PER[0];
 
 function render(){
- $('#nav').innerHTML=NAV.filter(([k])=>k==='dash'||(k==='bulletin'?has('grades'):k==='backup'||k==='users'||k==='audit'?me.role==='directeur':has(k))).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
+ $('#nav').innerHTML=NAV.filter(([k])=>k==='dash'||k==='account'||(k==='bulletin'?has('grades'):k==='backup'||k==='users'||k==='audit'?me.role==='directeur':has(k))).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
  $('#ttl').textContent=(NAV.find(x=>x[0]===view)||[])[1]||'';
  const a=$('#app');
  if(view==='dash')a.innerHTML=dash();
  else if(S[view])a.innerHTML=list(view);
  else if(view==='bulletin')a.innerHTML=bulletin();
+ else if(view==='account')a.innerHTML=accountView();
  else if(view==='users')a.innerHTML=usersView();
  else if(view==='audit')a.innerHTML=auditView();
  else a.innerHTML=backup();
@@ -246,6 +248,10 @@ document.addEventListener('click',e=>{
  else if(d.enr)enroll(d.enr);
  else if('burger' in d)menu(!$('#nav').classList.contains('open'));
  else if('login' in d)doAuth(0);
+ else if('forgot' in d)forgot();
+ else if('savenm' in d)saveName();
+ else if('savepw' in d)savePw();
+ else if('reset' in d)resetFor(d.reset);
  else if('signup' in d)doAuth(1);
  else if('out' in d)signOut(auth).then(()=>location.reload());
  else if('close' in d)$('#dlg').close();
@@ -263,9 +269,9 @@ document.addEventListener('change',e=>{
   r.onload=()=>{try{const o=JSON.parse(r.result);if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return;COLS.forEach(k=>{const m={};(o[k]||[]).forEach(x=>m[x.id]=x);set(ref(db,'data/'+k),m).catch(fail)});log('Import','Données','Restauration d’une sauvegarde')}catch(x){alert('Fichier invalide.')}};r.readAsText(f)}
 });
 $('#ov').onclick=()=>menu(false);
-const ERR={'auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/invalid-email':'Adresse e-mail invalide.','auth/email-already-in-use':'Cette adresse a déjà un compte.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/network-request-failed':'Pas de connexion Internet.','auth/missing-password':'Entrez votre mot de passe.','auth/operation-not-allowed':'Activez « E-mail/Mot de passe » dans Firebase.'};
+const ERR={'auth/too-many-requests':'Trop de tentatives. Réessayez plus tard.','auth/missing-email':'Entrez votre adresse e-mail.','auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/invalid-email':'Adresse e-mail invalide.','auth/email-already-in-use':'Cette adresse a déjà un compte.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/network-request-failed':'Pas de connexion Internet.','auth/missing-password':'Entrez votre mot de passe.','auth/operation-not-allowed':'Activez « E-mail/Mot de passe » dans Firebase.'};
 async function doAuth(up){
- const m=$('#amsg');m.textContent='';
+ const m=$('#amsg');m.className='ko';m.textContent='';
  const e=$('#em').value.trim(),p=$('#pw').value;
  if(up){signupName=$('#nm').value.trim();if(!signupName){m.textContent='Indiquez votre nom complet.';return}}
  try{up?await createUserWithEmailAndPassword(auth,e,p):await signInWithEmailAndPassword(auth,e,p)}
@@ -273,8 +279,8 @@ async function doAuth(up){
 }
 async function loadUsers(){try{USERS=(await get(ref(db,'users'))).val()||{}}catch(e){fail(e)}render()}
 function usersView(){
- const rows=Object.entries(USERS).map(([u,x])=>`<tr><td>${esc(x.nom)}</td><td>${esc(x.email)}</td><td><select data-ur="${u}" ${u===me.uid?'disabled':''} aria-label="Rôle">${ROLES.map(r=>`<option value="${r}" ${r===x.role?'selected':''}>${L[r]}</option>`).join('')}</select></td></tr>`).join('');
- return `<h2>Utilisateurs</h2><p>Les nouveaux comptes restent « En attente » jusqu’à ce que vous leur attribuiez un rôle.</p><div class="wrap card" style="padding:0"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+ const rows=Object.entries(USERS).map(([u,x])=>`<tr><td>${esc(x.nom)}</td><td>${esc(x.email)}</td><td><select data-ur="${u}" ${u===me.uid?'disabled':''} aria-label="Rôle">${ROLES.map(r=>`<option value="${r}" ${r===x.role?'selected':''}>${L[r]}</option>`).join('')}</select></td><td><button class="btn alt sm" data-reset="${esc(x.email)}">Réinitialiser</button></td></tr>`).join('');
+ return `<h2>Utilisateurs</h2><p>Les nouveaux comptes restent « En attente » jusqu’à ce que vous leur attribuiez un rôle.</p><div class="wrap card" style="padding:0"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th>Mot de passe</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 async function loadAudit(){try{AUD=Object.values((await get(query(ref(db,'audit'),limitToLast(200)))).val()||{}).sort((a,b)=>b.t-a.t)}catch(e){fail(e)}render()}
 function auditView(){
@@ -282,14 +288,51 @@ function auditView(){
  return `<h2>Journal d’audit</h2><div class="tools"><input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher"><button class="btn alt" data-v="audit">Actualiser</button></div>
  ${AUD.length?`<div class="wrap card" style="padding:0"><table><thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Module</th><th>Détail</th></tr></thead><tbody id="tb">${rows}</tbody></table></div><p class="empty">Les 200 dernières actions sont affichées.</p>`:'<p class="empty">Aucune action enregistrée.</p>'}`;
 }
+function showWho(){$('#who').innerHTML=`${esc(me.nom)} · ${L[me.role]||''} <button class="btn alt sm" data-out>Déconnexion</button>`}
+const MSG=(t,ok)=>{const m=$('#cmsg');if(m){m.textContent=t;m.className=ok?'ok':'ko'}};
+function accountView(){
+ return `<h2>Mon compte</h2>
+ <div class="card"><p>${esc(me.email)} · ${L[me.role]}</p><label for="an">Nom complet</label><input id="an" value="${esc(me.nom)}" autocomplete="name"><div class="row"><button class="btn" data-savenm>Enregistrer le nom</button></div></div>
+ <div class="card"><b>Changer le mot de passe</b>
+ <label for="p0">Mot de passe actuel</label><input id="p0" type="password" autocomplete="current-password">
+ <label for="p1">Nouveau mot de passe (6 caractères minimum)</label><input id="p1" type="password" autocomplete="new-password">
+ <label for="p2">Confirmer le nouveau mot de passe</label><input id="p2" type="password" autocomplete="new-password">
+ <div class="row"><button class="btn" data-savepw>Changer le mot de passe</button></div></div>
+ <p id="cmsg" role="status"></p>`;
+}
+async function saveName(){
+ const v=$('#an').value.trim();
+ if(!v){MSG('Le nom ne peut pas être vide.');return}
+ try{await set(ref(db,'users/'+me.uid+'/nom'),v);me.nom=v;showWho();MSG('Nom enregistré.',1)}
+ catch(e){MSG(/permission/i.test(e.message)?'Règle de sécurité à mettre à jour dans Firebase.':'Erreur : '+e.message)}
+}
+async function savePw(){
+ const a=$('#p0').value,b=$('#p1').value,c=$('#p2').value;
+ if(!a||!b||!c){MSG('Remplissez les trois champs.');return}
+ if(b!==c){MSG('Les deux nouveaux mots de passe sont différents.');return}
+ if(b.length<6){MSG('Mot de passe trop court (6 caractères minimum).');return}
+ try{const u=auth.currentUser;await reauthenticateWithCredential(u,EmailAuthProvider.credential(u.email,a));await updatePassword(u,b);log('Changement de mot de passe','Mon compte','');['p0','p1','p2'].forEach(i=>$('#'+i).value='');MSG('Mot de passe changé.',1)}
+ catch(x){MSG(x.code==='auth/invalid-credential'?'Le mot de passe actuel est incorrect.':ERR[x.code]||'Erreur : '+x.code)}
+}
+async function forgot(){
+ const m=$('#amsg'),e=$('#em').value.trim();m.className='ko';m.textContent='';
+ if(!e){m.textContent='Entrez d’abord votre e-mail, puis touchez « Mot de passe oublié ? ».';return}
+ try{await sendPasswordResetEmail(auth,e);m.className='ok';m.textContent='Si ce compte existe, un e-mail de réinitialisation vient d’être envoyé. Vérifiez aussi les courriers indésirables.'}
+ catch(x){m.textContent=ERR[x.code]||'Erreur : '+x.code}
+}
+async function resetFor(em){
+ if(!confirm('Envoyer un e-mail de réinitialisation du mot de passe à '+em+' ?'))return;
+ try{await sendPasswordResetEmail(auth,em);log('Réinitialisation du mot de passe','Utilisateurs',em);alert('E-mail envoyé à '+em+'.')}
+ catch(x){alert(ERR[x.code]||'Erreur : '+x.code)}
+}
 function showAuth(){me=null;$('#bar').style.display='none';menu(false);$('#auth').style.display='flex';$('#nav').innerHTML='';$('#app').innerHTML='';$('#who').innerHTML=''}
 function start(){
  $('#auth').style.display='none';
- $('#who').innerHTML=`${esc(me.nom)} · ${L[me.role]||''} <button class="btn alt sm" data-out>Déconnexion</button>`;
+ showWho();
  onValue(ref(db,'users/'+me.uid+'/role'),s=>{if(s.val()!==me.role)location.reload()});
  if(!RD[me.role]){$('#bar').style.display='none';$('#nav').innerHTML='';$('#app').innerHTML='<div class="card"><h2>Compte en attente</h2><p>Votre compte est créé. Le directeur doit vous attribuer un rôle ; cette page se mettra à jour automatiquement.</p></div>';return}
  $('#bar').style.display='flex';log('Connexion','Session','');
- RD[me.role].forEach(n=>onValue(ref(db,'data/'+n),s=>{DB[n]=Object.values(s.val()||{});render()},fail));
+ RD[me.role].forEach(n=>onValue(ref(db,'data/'+n),s=>{DB[n]=Object.values(s.val()||{});if(view!=='account')render()},fail));
  render();
 }
 onAuthStateChanged(auth,async u=>{
