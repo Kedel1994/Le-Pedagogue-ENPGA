@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ENP/GA — Gestion de l’école</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,wght@0,600;1,400&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#12306B;--red:#B3262E;--bg:#F4F6FA;--card:#fff;--ink:#1A1F2B;--mute:#5E667A;--line:#D9DEE8;--ok:#1E7B4F;--serif:"Source Serif 4",Georgia,serif;--sans:"Public Sans",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans)}
+header{background:var(--navy);color:#fff;padding:18px 16px 14px;border-bottom:5px solid var(--red)}
+header h1{margin:0;font:600 1.3rem/1.2 var(--serif)}
+header p{margin:4px 0 0;font:italic 400 1rem var(--serif);opacity:.85}
+#nav{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+#nav button{flex:none;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font:600 .9rem var(--sans);color:var(--navy)}
+#nav button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+main{padding:14px;max-width:980px;margin:auto}
+h2{font:600 1.25rem var(--serif);margin:0 0 12px;color:var(--navy)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:#fff;border:1px solid var(--line);border-left:4px solid var(--navy);padding:12px;border-radius:6px}
+.stat b{display:block;font:600 1.5rem var(--serif);color:var(--navy)}
+.stat span{color:var(--mute);font-size:.85rem}
+.bar{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:.85rem}
+.bar i{display:block;height:12px;background:var(--navy);border-radius:3px;min-width:4px}
+.tools{display:flex;gap:8px;margin-bottom:10px}
+input,select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:#fff}
+.btn{border:0;background:var(--navy);color:#fff;padding:10px 16px;border-radius:8px;font:600 .9rem var(--sans);white-space:nowrap}
+.btn.alt{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+.btn.del{background:#fff;color:var(--red);border:1px solid var(--red)}
+.btn.sm{padding:5px 10px;font-size:.8rem}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem;background:#fff}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:#EBEFF6;color:var(--navy);font-weight:600}
+td.act{display:flex;gap:6px}
+.empty{color:var(--mute);padding:18px;text-align:center}
+dialog{border:0;border-radius:12px;padding:18px;width:min(460px,94vw);max-height:90vh}
+dialog::backdrop{background:rgba(10,20,40,.5)}
+label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.ok{color:var(--ok);font-weight:600}.ko{color:var(--red);font-weight:600}
+.bul h3{font:600 1.1rem var(--serif);margin:0}
+.bul .res{margin-top:12px;font-size:1.05rem}
+.grid2{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+:focus-visible{outline:3px solid #6B8FD8;outline-offset:2px}
+#auth{position:fixed;inset:0;background:var(--bg);display:none;align-items:center;justify-content:center;padding:14px;z-index:20;overflow:auto}#auth .card{width:min(420px,100%);margin:0}#who{margin-top:8px;font-size:.85rem}
+@media print{#nav,.tools,.noprint,.btn{display:none!important}body{background:#fff}header{background:#fff;color:var(--navy)}.card{border:0}}
+</style>
+</head>
+<body>
+<header>
+<h1>École Normale le Pédagogue de la Grand’ Anse (ENP/GA)</h1>
+<p>Mieux former pour bien enseigner</p>
+<div id="who" class="noprint"></div>
+</header>
+<div id="auth"><div class="card"><h2>Connexion</h2>
+<label for="nm">Nom complet (nouveau compte seulement)</label><input id="nm" autocomplete="name">
+<label for="em">E-mail</label><input id="em" type="email" autocomplete="username">
+<label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
+<p id="amsg" class="ko" role="alert"></p>
+<div class="row"><button class="btn alt" data-signup>Créer un compte</button><button class="btn" data-login>Se connecter</button></div></div></div>
+<nav id="nav" aria-label="Modules"></nav>
+<main id="app"></main>
+<dialog id="dlg"></dialog>
+
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import{getDatabase,ref,set,get,remove,onValue}from"https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+const app=initializeApp({apiKey:"AIzaSyDcDvpdgE9Afke0FO87yf73wwJfKDMf0n4",authDomain:"enpga-51595.firebaseapp.com",databaseURL:"https://enpga-51595-default-rtdb.firebaseio.com",projectId:"enpga-51595",storageBucket:"enpga-51595.firebasestorage.app",messagingSenderId:"181641667354",appId:"1:181641667354:web:b50e9f4242d3ed402e42a3"});
+const auth=getAuth(app),db=getDatabase(app);
+const fail=e=>alert(/permission/i.test(e.message||e.code)?'Action non autorisée pour votre rôle.':'Erreur : '+(e.message||e));
+const put=(n,o)=>set(ref(db,'data/'+n+'/'+o.id),o).catch(fail);
+const rm=(n,id)=>remove(ref(db,'data/'+n+'/'+id)).catch(fail);
+const COLS=['students','staff','courses','grades','payments','admissions','presences','stages','memoires','diplomes'];
+const RD={directeur:COLS,secretaire:COLS.filter(c=>c!=='payments'),econome:['students','payments'],professeur:['students','courses','grades','presences','stages']};
+const WR={directeur:COLS,secretaire:COLS.filter(c=>c!=='payments'),econome:['payments'],professeur:['grades','presences']};
+const ROLES=['attente','directeur','secretaire','econome','professeur'];
+const L={attente:'En attente',directeur:'Directeur',secretaire:'Secrétaire',econome:'Économe',professeur:'Professeur'};
+let me=null,signupName='',USERS={};
+const can=n=>(WR[me.role]||[]).includes(n);
+const has=n=>(RD[me.role]||[]).includes(n);
+let DB={students:[],staff:[],courses:[],grades:[],payments:[],admissions:[],presences:[],stages:[],memoires:[],diplomes:[]};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const fmt=n=>Number(n||0).toLocaleString('fr-FR');
+const today=()=>new Date().toISOString().slice(0,10);
+
+const FIL=['Préscolaire','Fondamental 1er et 2e cycles','Fondamental 3e cycle','Secondaire'];
+const PER=['Trimestre 1','Trimestre 2','Trimestre 3'];
+const find=(n,id)=>DB[n].find(x=>x.id===id);
+const sName=id=>{const s=find('students',id);return s?s.nom+' '+s.prenom:'—'};
+const cName=id=>{const c=find('courses',id);return c?c.intitule:'—'};
+const tName=id=>{const t=find('staff',id);return t?t.nom+' '+t.prenom:'—'};
+const stuOpts=()=>DB.students.map(s=>[s.id,s.nom+' '+s.prenom+' ('+s.matricule+')']);
+const couOpts=()=>DB.courses.map(c=>[c.id,c.intitule]);
+const proOpts=()=>DB.staff.filter(t=>t.fonction==='Professeur').map(t=>[t.id,t.nom+' '+t.prenom]);
+
+const S={
+students:{one:'étudiant',cols:['matricule','nom','prenom','filiere','promotion'],
+ def:{matricule:()=>'ENP-'+new Date().getFullYear()+'-'+String(DB.students.length+1).padStart(3,'0')},
+ f:[['matricule','Matricule','text',1],['nom','Nom','text',1],['prenom','Prénom','text',1],['sexe','Sexe',['F','M'],1],['naissance','Date de naissance','date'],['filiere','Filière',FIL,1],['promotion','Promotion','text'],['tel','Téléphone','tel'],['tuteur','Parent ou tuteur','text']]},
+staff:{one:'membre du personnel',cols:['nom','prenom','fonction','specialite','tel'],
+ f:[['nom','Nom','text',1],['prenom','Prénom','text',1],['fonction','Fonction',['Professeur','Direction','Secrétariat','Économat','Autre'],1],['specialite','Spécialité','text'],['tel','Téléphone','tel']]},
+courses:{one:'cours',cols:['code','intitule','filiere','coef','prof'],
+ f:[['code','Code','text',1],['intitule','Intitulé','text',1],['filiere','Filière',FIL,1],['coef','Coefficient','number',1,'min="1" step="1"'],['prof','Professeur',proOpts]]},
+grades:{one:'note',cols:['student','course','periode','note'],
+ f:[['student','Étudiant',stuOpts,1],['course','Cours',couOpts,1],['periode','Période',PER,1],['note','Note sur 20','number',1,'min="0" max="20" step="0.25"']]},
+payments:{one:'paiement',cols:['date','student','motif','montant'],
+ def:{date:today},
+ f:[['student','Étudiant',stuOpts,1],['motif','Motif',['Inscription','Scolarité','Examen','Autre'],1],['montant','Montant (HTG)','number',1,'min="0" step="1"'],['date','Date','date',1]]},
+admissions:{one:'candidat',cols:['nom','prenom','filiere','note','decision'],
+ f:[['nom','Nom','text',1],['prenom','Prénom','text',1],['filiere','Filière souhaitée',FIL,1],['tel','Téléphone','tel'],['date','Date du concours','date'],['note','Note au concours (/20)','number',0,'min="0" max="20" step="0.25"'],['decision','Décision',['En attente','Admis','Refusé','Inscrit'],1]]},
+presences:{one:'présence',cols:['date','student','statut','motif'],
+ def:{date:today},
+ f:[['student','Étudiant',stuOpts,1],['date','Date','date',1],['statut','Statut',['Absent','Retard','Absence justifiée'],1],['motif','Motif','text']]},
+stages:{one:'stage',cols:['student','ecole','encadreur','debut','note'],
+ f:[['student','Étudiant',stuOpts,1],['ecole','École d’application','text',1],['encadreur','Encadreur','text'],['debut','Début','date'],['fin','Fin','date'],['note','Note du stage (/20)','number',0,'min="0" max="20" step="0.25"']]},
+memoires:{one:'mémoire',cols:['student','sujet','prof','soutenance','note'],
+ f:[['student','Étudiant',stuOpts,1],['sujet','Sujet','text',1],['prof','Directeur de mémoire',proOpts],['soutenance','Date de soutenance','date'],['note','Note (/20)','number',0,'min="0" max="20" step="0.25"']]},
+diplomes:{one:'diplôme',cols:['numero','student','type','date'],
+ def:{date:today,numero:()=>'DIP-'+new Date().getFullYear()+'-'+String(DB.diplomes.length+1).padStart(3,'0')},
+ f:[['numero','Numéro','text',1],['student','Étudiant',stuOpts,1],['type','Type',['Diplôme de fin d’études','Attestation de réussite','Certificat'],1],['date','Date de délivrance','date',1]]}
+};
+const FMT={student:sName,course:cName,prof:tName,montant:v=>fmt(v)+' HTG',coef:v=>v};
+const cell=(k,v)=>FMT[k]?esc(FMT[k](v)):esc(v);
+const label=(n,k)=>S[n].f.find(x=>x[0]===k)[1];
+const opts=o=>(typeof o==='function'?o():o).map(x=>Array.isArray(x)?x:[x,x]);
+const isSel=t=>Array.isArray(t)||typeof t==='function';
+
+const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Finances'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['users','Utilisateurs'],['backup','Données']];
+let view='dash',bs='',bp=PER[0];
+
+function render(){
+ $('#nav').innerHTML=NAV.filter(([k])=>k==='dash'||(k==='bulletin'?has('grades'):k==='backup'||k==='users'?me.role==='directeur':has(k))).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
+ const a=$('#app');
+ if(view==='dash')a.innerHTML=dash();
+ else if(S[view])a.innerHTML=list(view);
+ else if(view==='bulletin')a.innerHTML=bulletin();
+ else if(view==='users')a.innerHTML=usersView();
+ else a.innerHTML=backup();
+}
+
+function dash(){
+ const tot=DB.payments.reduce((s,p)=>s+Number(p.montant),0);
+ const max=Math.max(1,...FIL.map(f=>DB.students.filter(s=>s.filiere===f).length));
+ return `<h2>Tableau de bord</h2>
+ <div class="stats">
+ <div class="stat"><b>${DB.students.length}</b><span>Étudiants</span></div>
+ ${has('staff')?`<div class="stat"><b>${DB.staff.filter(t=>t.fonction==='Professeur').length}</b><span>Professeurs</span></div>`:''}
+ ${has('courses')?`<div class="stat"><b>${DB.courses.length}</b><span>Cours</span></div>`:''}
+ ${has('payments')?`<div class="stat"><b>${fmt(tot)}</b><span>Total encaissé (HTG)</span></div>`:''}</div>
+ <div class="card" style="margin-top:14px"><b>Étudiants par filière</b>
+ ${FIL.map(f=>{const n=DB.students.filter(s=>s.filiere===f).length;return `<div class="bar"><div style="flex:0 0 150px">${esc(f)}</div><i style="width:${n/max*100}%"></i>${n}</div>`}).join('')}</div>
+ <p class="empty">Commencez par ajouter des étudiants, du personnel et des cours.</p>`;
+}
+
+function list(n){
+ const s=S[n],rows=DB[n];
+ const head=s.cols.map(k=>`<th>${esc(label(n,k))}</th>`).join('')+'<th></th>';
+ const body=rows.map(r=>{
+  const t=s.cols.map(k=>cell(k,r[k])).join(' ').toLowerCase();
+  return `<tr data-t="${esc(t)}">${s.cols.map(k=>`<td>${cell(k,r[k])}</td>`).join('')}${can(n)?`<td class="act">${n==='admissions'&&r.decision==='Admis'?`<button class="btn sm" data-enr="${r.id}">Inscrire</button>`:''}<button class="btn alt sm" data-edit="${n}:${r.id}">Modifier</button><button class="btn del sm" data-del="${n}:${r.id}">Supprimer</button></td>`:'<td></td>'}</tr>`}).join('');
+ return `<h2>${esc(({students:'Étudiants',staff:'Personnel',courses:'Cours',grades:'Notes',payments:'Finances',admissions:'Admissions',presences:'Présences',stages:'Stages pédagogiques',memoires:'Mémoires',diplomes:'Diplômes'})[n])}</h2>
+ <div class="tools"><input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher">${can(n)?`<button class="btn" data-add="${n}">Ajouter</button>`:''}</div>
+ ${rows.length?`<div class="wrap card" style="padding:0"><table><thead><tr>${head}</tr></thead><tbody id="tb">${body}</tbody></table></div>`:`<p class="empty">Aucun enregistrement. Touchez « Ajouter » pour créer ${/^[aeiouéÉ]/.test(s.one)?'un':'un'} ${esc(s.one)}.</p>`}
+ ${n==='payments'&&rows.length?`<p><b>Total : ${fmt(rows.reduce((a,p)=>a+Number(p.montant),0))} HTG</b></p>`:''}`;
+}
+
+function openForm(n,id){
+ const s=S[n],r=id?find(n,id):{};
+ for(const [k,l,t,req] of s.f){if(isSel(t)&&req&&!opts(t).length){alert('Ajoutez d’abord des données pour « '+l+' ».');return}}
+ const d=$('#dlg');
+ d.innerHTML=`<form id="frm"><h2>${id?'Modifier':'Ajouter'} : ${esc(s.one)}</h2>`+s.f.map(([k,l,t,req,at])=>{
+  const v=r[k]??(s.def&&s.def[k]?s.def[k]():'');
+  const inp=isSel(t)?`<select name="${k}" ${req?'required':''}><option value="">Choisir</option>${opts(t).map(([x,y])=>`<option value="${esc(x)}" ${x==v?'selected':''}>${esc(y)}</option>`).join('')}</select>`
+   :`<input name="${k}" type="${t}" value="${esc(v)}" ${req?'required':''} ${at||''}>`;
+  return `<label for="f_${k}">${esc(l)}</label>${inp.replace('name="'+k+'"','name="'+k+'" id="f_'+k+'"')}`}).join('')+
+  `<div class="row"><button type="button" class="btn alt" data-close>Annuler</button><button class="btn">Enregistrer</button></div></form>`;
+ $('#frm').onsubmit=e=>{e.preventDefault();
+  const o=Object.fromEntries(new FormData(e.target));
+  s.f.forEach(([k,,t])=>{if(t==='number')o[k]=o[k]===''?'':Number(o[k])});
+  let rec;if(id){Object.assign(r,o);rec=r}else{rec={id:uid(),...o};DB[n].push(rec)}
+  put(n,rec);d.close();render()};
+ d.showModal();
+}
+
+function del(n,id){
+ if(!confirm('Supprimer cet enregistrement ? Cette action est définitive.'))return;
+ const kill=(c,f)=>DB[c].filter(f).forEach(x=>rm(c,x.id));
+ if(n==='students')['grades','payments','presences','stages','memoires','diplomes'].forEach(c=>kill(c,x=>x.student===id));
+ if(n==='courses')kill('grades',x=>x.course===id);
+ rm(n,id);
+}
+
+function enroll(id){
+ const c=find('admissions',id);if(!c)return;
+ const st={id:uid(),matricule:S.students.def.matricule(),nom:c.nom,prenom:c.prenom,sexe:'',filiere:c.filiere,tel:c.tel||''};DB.students.push(st);put('students',st);
+ c.decision='Inscrit';put('admissions',c);view='students';render();
+ alert('Étudiant inscrit. Touchez « Modifier » pour compléter sa fiche.');
+}
+
+function bulletin(){
+ const sel=`<div class="grid2 noprint"><div><label>Étudiant</label><select data-b="s"><option value="">Choisir</option>${stuOpts().map(([v,l])=>`<option value="${esc(v)}" ${v===bs?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
+ <div><label>Période</label><select data-b="p">${PER.map(p=>`<option ${p===bp?'selected':''}>${p}</option>`).join('')}</select></div></div>`;
+ const st=find('students',bs);
+ if(!st)return `<h2>Bulletins</h2>${sel}<p class="empty">Choisissez un étudiant pour afficher son bulletin.</p>`;
+ const g=DB.grades.filter(x=>x.student===bs&&x.periode===bp);
+ let sp=0,sc=0;
+ const rows=g.map(x=>{const c=find('courses',x.course)||{coef:1};sp+=x.note*c.coef;sc+=Number(c.coef);return `<tr><td>${esc(cName(x.course))}</td><td>${c.coef}</td><td>${x.note}</td><td>${(x.note*c.coef).toFixed(2)}</td></tr>`}).join('');
+ const m=sc?sp/sc:0;
+ return `<h2>Bulletins</h2>${sel}
+ <div class="card bul" style="margin-top:12px"><h3>Bulletin de notes — ${esc(bp)}</h3>
+ <p>${esc(st.nom)} ${esc(st.prenom)} · Matricule ${esc(st.matricule)} · ${esc(st.filiere)}</p>
+ ${g.length?`<div class="wrap"><table><thead><tr><th>Cours</th><th>Coef.</th><th>Note /20</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div>
+ <p class="res">Moyenne : <b>${m.toFixed(2)} / 20</b> — <span class="${m>=10?'ok':'ko'}">${m>=10?'Admis(e)':'Ajourné(e)'}</span></p>
+ <button class="btn noprint" onclick="window.print()">Imprimer</button>`:'<p class="empty">Aucune note pour cette période.</p>'}</div>`;
+}
+
+function backup(){
+ return `<h2>Données</h2><div class="card"><p>Les données sont synchronisées en ligne. Exportez de temps en temps une copie de sécurité.</p>
+ <div class="tools"><button class="btn" data-exp>Exporter (JSON)</button><label class="btn alt" style="margin:0">Importer<input type="file" accept=".json" data-imp hidden></label></div></div>`;
+}
+
+document.addEventListener('click',e=>{
+ const t=e.target.closest('button,label');if(!t)return;
+ const d=t.dataset;
+ if(d.v){view=d.v;render();if(view==='users')loadUsers()}
+ else if(d.add)openForm(d.add);
+ else if(d.edit){const [n,id]=d.edit.split(':');openForm(n,id)}
+ else if(d.del){const [n,id]=d.del.split(':');del(n,id)}
+ else if(d.enr)enroll(d.enr);
+ else if('login' in d)doAuth(0);
+ else if('signup' in d)doAuth(1);
+ else if('out' in d)signOut(auth).then(()=>location.reload());
+ else if('close' in d)$('#dlg').close();
+ else if('exp' in d){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(DB)],{type:'application/json'}));a.download='enpga-sauvegarde-'+today()+'.json';a.click()}
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='q'){const v=e.target.value.toLowerCase();document.querySelectorAll('#tb tr').forEach(r=>r.style.display=r.dataset.t.includes(v)?'':'none')}
+});
+document.addEventListener('change',e=>{
+ const d=e.target.dataset;
+ if(d.ur)set(ref(db,'users/'+d.ur+'/role'),e.target.value).then(loadUsers).catch(fail);
+ if(d.b==='s'){bs=e.target.value;render()}
+ if(d.b==='p'){bp=e.target.value;render()}
+ if('imp' in d){const f=e.target.files[0];if(!f)return;const r=new FileReader();
+  r.onload=()=>{try{const o=JSON.parse(r.result);if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return;COLS.forEach(k=>{const m={};(o[k]||[]).forEach(x=>m[x.id]=x);set(ref(db,'data/'+k),m).catch(fail)})}catch(x){alert('Fichier invalide.')}};r.readAsText(f)}
+});
+const ERR={'auth/invalid-credential':'E-mail ou mot de passe incorrect.','auth/invalid-email':'Adresse e-mail invalide.','auth/email-already-in-use':'Cette adresse a déjà un compte.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/network-request-failed':'Pas de connexion Internet.','auth/missing-password':'Entrez votre mot de passe.','auth/operation-not-allowed':'Activez « E-mail/Mot de passe » dans Firebase.'};
+async function doAuth(up){
+ const m=$('#amsg');m.textContent='';
+ const e=$('#em').value.trim(),p=$('#pw').value;
+ if(up){signupName=$('#nm').value.trim();if(!signupName){m.textContent='Indiquez votre nom complet.';return}}
+ try{up?await createUserWithEmailAndPassword(auth,e,p):await signInWithEmailAndPassword(auth,e,p)}
+ catch(x){m.textContent=ERR[x.code]||'Erreur : '+x.code}
+}
+async function loadUsers(){try{USERS=(await get(ref(db,'users'))).val()||{}}catch(e){fail(e)}render()}
+function usersView(){
+ const rows=Object.entries(USERS).map(([u,x])=>`<tr><td>${esc(x.nom)}</td><td>${esc(x.email)}</td><td><select data-ur="${u}" ${u===me.uid?'disabled':''} aria-label="Rôle">${ROLES.map(r=>`<option value="${r}" ${r===x.role?'selected':''}>${L[r]}</option>`).join('')}</select></td></tr>`).join('');
+ return `<h2>Utilisateurs</h2><p>Les nouveaux comptes restent « En attente » jusqu’à ce que vous leur attribuiez un rôle.</p><div class="wrap card" style="padding:0"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function showAuth(){me=null;$('#auth').style.display='flex';$('#nav').innerHTML='';$('#app').innerHTML='';$('#who').innerHTML=''}
+function start(){
+ $('#auth').style.display='none';
+ $('#who').innerHTML=`${esc(me.nom)} · ${L[me.role]||''} <button class="btn alt sm" data-out>Déconnexion</button>`;
+ onValue(ref(db,'users/'+me.uid+'/role'),s=>{if(s.val()!==me.role)location.reload()});
+ if(!RD[me.role]){$('#nav').innerHTML='';$('#app').innerHTML='<div class="card"><h2>Compte en attente</h2><p>Votre compte est créé. Le directeur doit vous attribuer un rôle ; cette page se mettra à jour automatiquement.</p></div>';return}
+ RD[me.role].forEach(n=>onValue(ref(db,'data/'+n),s=>{DB[n]=Object.values(s.val()||{});render()},fail));
+ render();
+}
+onAuthStateChanged(auth,async u=>{
+ if(!u){showAuth();return}
+ try{
+  let p=(await get(ref(db,'users/'+u.uid))).val();
+  if(!p){
+   const b={nom:signupName||u.email,email:u.email};
+   try{p={...b,role:'directeur'};await set(ref(db,'users/'+u.uid),p)}
+   catch(x){p={...b,role:'attente'};await set(ref(db,'users/'+u.uid),p)}
+  }
+  me={uid:u.uid,...p};
+ }catch(e){fail(e);return}
+ start();
+});
+</script>
+</body>
+</html>
