@@ -41,7 +41,7 @@ dialog{border:0;border-radius:12px;padding:18px;width:min(460px,94vw);max-height
 dialog::backdrop{background:rgba(10,20,40,.5)}
 label{display:block;font-size:.85rem;color:var(--mute);margin:10px 0 3px}
 .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
-.ok{color:var(--ok);font-weight:600}.ko{color:var(--red);font-weight:600}
+.wa{color:#9A6700;font-weight:600}.ok{color:var(--ok);font-weight:600}.ko{color:var(--red);font-weight:600}
 .bul h3{font:600 1.1rem var(--serif);margin:0}
 .bul .res{margin-top:12px;font-size:1.05rem}
 .grid2{display:grid;gap:10px;grid-template-columns:1fr 1fr}
@@ -78,20 +78,20 @@ const auth=getAuth(app),db=getDatabase(app);
 const fail=e=>alert(/permission/i.test(e.message||e.code)?'Action non autorisée pour votre rôle.':'Erreur : '+(e.message||e));
 const put=(n,o)=>set(ref(db,'data/'+n+'/'+o.id),o).catch(fail);
 const rm=(n,id)=>remove(ref(db,'data/'+n+'/'+id)).catch(fail);
-const COLS=['students','staff','courses','grades','payments','admissions','presences','stages','memoires','diplomes'];
-const RD={directeur:COLS,secretaire:COLS.filter(c=>c!=='payments'),econome:['students','payments'],professeur:['students','courses','grades','presences','stages']};
-const WR={directeur:COLS,secretaire:COLS.filter(c=>c!=='payments'),econome:['payments'],professeur:['grades','presences']};
+const COLS=['students','staff','courses','grades','payments','admissions','presences','stages','memoires','diplomes','fees','expenses','income','schedule','staffpres'];
+const RD={directeur:COLS,secretaire:COLS.filter(c=>!['payments','expenses','income'].includes(c)),econome:['students','payments','fees','expenses','income','staff','courses','schedule','staffpres'],professeur:['students','courses','grades','presences','stages','schedule']};
+const WR={directeur:COLS,secretaire:COLS.filter(c=>!['payments','fees','expenses','income'].includes(c)),econome:['payments','fees','expenses','income'],professeur:['grades','presences']};
 const ROLES=['attente','directeur','secretaire','econome','professeur'];
 const L={attente:'En attente',directeur:'Directeur',secretaire:'Secrétaire',econome:'Économe',professeur:'Professeur'};
-const TT={students:'Étudiants',staff:'Personnel',courses:'Cours',grades:'Notes',payments:'Finances',admissions:'Admissions',presences:'Présences',stages:'Stages pédagogiques',memoires:'Mémoires',diplomes:'Diplômes'};
+const TT={students:'Étudiants',staff:'Personnel',courses:'Cours',grades:'Notes',payments:'Paiements des étudiants',admissions:'Admissions',presences:'Présences',stages:'Stages pédagogiques',memoires:'Mémoires',diplomes:'Diplômes',fees:'Tarifs et frais',income:'Autres entrées',expenses:'Dépenses',schedule:'Horaires des cours',staffpres:'Présences du personnel'};
 const IC={e:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',d:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>'};
 const menu=o=>{$('#nav').classList.toggle('open',o);$('#ov').style.display=o?'block':'none';$('#burger').setAttribute('aria-expanded',o)};
 const desc=(m,r)=>S[m]?S[m].cols.slice(0,3).map(k=>FMT[k]?FMT[k](r[k]):r[k]).join(' · '):'';
 const log=(a,m,r)=>push(ref(db,'audit'),{t:Date.now(),uid:me.uid,nom:me.nom,role:me.role,action:a,module:m,detail:typeof r==='string'?r:desc(m,r)}).catch(()=>{});
-let me=null,signupName='',USERS={},AUD=[];
+let me=null,signupName='',USERS={},AUD=[],ks='',cs='',pm=ymNow(),cd='';
 const can=n=>(WR[me.role]||[]).includes(n);
 const has=n=>(RD[me.role]||[]).includes(n);
-let DB={students:[],staff:[],courses:[],grades:[],payments:[],admissions:[],presences:[],stages:[],memoires:[],diplomes:[]};
+let DB={students:[],staff:[],courses:[],grades:[],payments:[],admissions:[],presences:[],stages:[],memoires:[],diplomes:[],fees:[],expenses:[],income:[],schedule:[],staffpres:[]};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -100,6 +100,9 @@ const today=()=>new Date().toISOString().slice(0,10);
 
 const FIL=['Préscolaire','Fondamental 1er et 2e cycles','Fondamental 3e cycle','Secondaire'];
 const PER=['Trimestre 1','Trimestre 2','Trimestre 3'];
+const CLS=['1ère année','2e année','3e année'];
+const MOIS=['Octobre','Novembre','Décembre','Janvier','Février','Mars','Avril','Mai','Juin','Juillet'];
+const JN=['Dimanche','Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi'];
 const find=(n,id)=>DB[n].find(x=>x.id===id);
 const sName=id=>{const s=find('students',id);return s?s.nom+' '+s.prenom:'—'};
 const cName=id=>{const c=find('courses',id);return c?c.intitule:'—'};
@@ -107,20 +110,21 @@ const tName=id=>{const t=find('staff',id);return t?t.nom+' '+t.prenom:'—'};
 const stuOpts=()=>DB.students.map(s=>[s.id,s.nom+' '+s.prenom+' ('+s.matricule+')']);
 const couOpts=()=>DB.courses.map(c=>[c.id,c.intitule]);
 const proOpts=()=>DB.staff.filter(t=>t.fonction==='Professeur').map(t=>[t.id,t.nom+' '+t.prenom]);
+const stfOpts=()=>DB.staff.map(t=>[t.id,t.nom+' '+t.prenom+' ('+t.fonction+')']);
 
 const S={
-students:{one:'étudiant',cols:['matricule','nom','prenom','filiere','promotion'],
+students:{one:'étudiant',cols:['matricule','nom','prenom','classe','filiere'],
  def:{matricule:()=>'ENP-'+new Date().getFullYear()+'-'+String(DB.students.length+1).padStart(3,'0')},
- f:[['matricule','Matricule','text',1],['nom','Nom','text',1],['prenom','Prénom','text',1],['sexe','Sexe',['F','M'],1],['naissance','Date de naissance','date'],['filiere','Filière',FIL,1],['promotion','Promotion','text'],['tel','Téléphone','tel'],['tuteur','Parent ou tuteur','text']]},
-staff:{one:'membre du personnel',cols:['nom','prenom','fonction','specialite','tel'],
- f:[['nom','Nom','text',1],['prenom','Prénom','text',1],['fonction','Fonction',['Professeur','Direction','Secrétariat','Économat','Autre'],1],['specialite','Spécialité','text'],['tel','Téléphone','tel']]},
-courses:{one:'cours',cols:['code','intitule','filiere','coef','prof'],
- f:[['code','Code','text',1],['intitule','Intitulé','text',1],['filiere','Filière',FIL,1],['coef','Coefficient','number',1,'min="1" step="1"'],['prof','Professeur',proOpts]]},
+ f:[['matricule','Matricule','text',1],['nom','Nom','text',1],['prenom','Prénom','text',1],['sexe','Sexe',['F','M'],1],['naissance','Date de naissance','date'],['filiere','Filière',FIL,1],['classe','Classe',CLS,1],['promotion','Promotion','text'],['tel','Téléphone','tel'],['tuteur','Parent ou tuteur','text']]},
+staff:{one:'membre du personnel',cols:['nom','prenom','fonction','mode','taux'],
+ f:[['nom','Nom','text',1],['prenom','Prénom','text',1],['fonction','Fonction',['Professeur','Direction','Secrétariat','Économat','Autre'],1],['specialite','Spécialité','text'],['tel','Téléphone','tel'],['mode','Mode de paie',['Heure','Jour','Mois','Cours']],['taux','Taux en HTG (par heure, jour ou mois)','number',0,'min="0" step="1"']]},
+courses:{one:'cours',cols:['code','intitule','filiere','coef','prof','tarif'],
+ f:[['code','Code','text',1],['intitule','Intitulé','text',1],['filiere','Filière',FIL,1],['coef','Coefficient','number',1,'min="1" step="1"'],['prof','Professeur',proOpts],['tarif','Tarif du cours (HTG)','number',0,'min="0" step="1"'],['unite','Tarif par',['Heure','Séance']]]},
 grades:{one:'note',cols:['student','course','periode','note'],
  f:[['student','Étudiant',stuOpts,1],['course','Cours',couOpts,1],['periode','Période',PER,1],['note','Note sur 20','number',1,'min="0" max="20" step="0.25"']]},
-payments:{one:'paiement',cols:['date','student','motif','montant'],
+payments:{one:'paiement',cols:['date','student','motif','mois','montant'],
  def:{date:today},
- f:[['student','Étudiant',stuOpts,1],['motif','Motif',['Inscription','Scolarité','Examen','Autre'],1],['montant','Montant (HTG)','number',1,'min="0" step="1"'],['date','Date','date',1]]},
+ f:[['student','Étudiant',stuOpts,1],['motif','Motif',['Mensualité','Inscription','Stage','Autre'],1],['mois','Mois concerné (pour une mensualité)',MOIS],['montant','Montant (HTG)','number',1,'min="0" step="1"'],['date','Date','date',1]]},
 admissions:{one:'candidat',cols:['nom','prenom','filiere','note','decision'],
  f:[['nom','Nom','text',1],['prenom','Prénom','text',1],['filiere','Filière souhaitée',FIL,1],['tel','Téléphone','tel'],['date','Date du concours','date'],['note','Note au concours (/20)','number',0,'min="0" max="20" step="0.25"'],['decision','Décision',['En attente','Admis','Refusé','Inscrit'],1]]},
 presences:{one:'présence',cols:['date','student','statut','motif'],
@@ -132,25 +136,36 @@ memoires:{one:'mémoire',cols:['student','sujet','prof','soutenance','note'],
  f:[['student','Étudiant',stuOpts,1],['sujet','Sujet','text',1],['prof','Directeur de mémoire',proOpts],['soutenance','Date de soutenance','date'],['note','Note (/20)','number',0,'min="0" max="20" step="0.25"']]},
 diplomes:{one:'diplôme',cols:['numero','student','type','date'],
  def:{date:today,numero:()=>'DIP-'+new Date().getFullYear()+'-'+String(DB.diplomes.length+1).padStart(3,'0')},
- f:[['numero','Numéro','text',1],['student','Étudiant',stuOpts,1],['type','Type',['Diplôme de fin d’études','Attestation de réussite','Certificat'],1],['date','Date de délivrance','date',1]]}
+ f:[['numero','Numéro','text',1],['student','Étudiant',stuOpts,1],['type','Type',['Diplôme de fin d’études','Attestation de réussite','Certificat'],1],['date','Date de délivrance','date',1]]},
+fees:{one:'frais',cols:['classe','type','libelle','montant'],sort:(a,b)=>CLS.indexOf(a.classe)-CLS.indexOf(b.classe),
+ f:[['classe','Classe',CLS,1],['type','Type de frais',['Mensualité','Inscription','Stage','Autre'],1],['libelle','Description','text',1],['montant','Montant (HTG)','number',1,'min="0" step="1"']]},
+expenses:{one:'dépense',cols:['date','categorie','description','montant'],def:{date:today},sort:(a,b)=>a.date<b.date?1:-1,
+ f:[['date','Date','date',1],['categorie','Catégorie',['Salaire','Fournitures','Électricité et eau','Loyer','Transport','Entretien','Autre'],1],['description','Description','text',1],['montant','Montant (HTG)','number',1,'min="0" step="1"']]},
+income:{one:'entrée',cols:['date','source','description','montant'],def:{date:today},sort:(a,b)=>a.date<b.date?1:-1,
+ f:[['date','Date','date',1],['source','Source',['Don','Vente','Location','Autre'],1],['description','Description','text',1],['montant','Montant (HTG)','number',1,'min="0" step="1"']]},
+schedule:{one:'séance',cols:['classe','jour','debut','fin','course','prof'],sort:(a,b)=>CLS.indexOf(a.classe)-CLS.indexOf(b.classe)||JN.indexOf(a.jour)-JN.indexOf(b.jour)||(a.debut>b.debut?1:-1),
+ f:[['classe','Classe',CLS,1],['jour','Jour',JN.slice(1),1],['debut','Début','time',1],['fin','Fin','time',1],['course','Cours',couOpts,1],['prof','Professeur',proOpts,1]]},
+staffpres:{one:'présence',cols:['date','staff','statut','course'],def:{date:today},sort:(a,b)=>a.date<b.date?1:-1,
+ f:[['staff','Personnel',stfOpts,1],['date','Date','date',1],['statut','Statut',['Présent','Retard','Absent','Absence justifiée'],1],['course','Cours concerné (facultatif)',couOpts]]}
 };
-const FMT={student:sName,course:cName,prof:tName,montant:v=>fmt(v)+' HTG',coef:v=>v};
+const FMT={staff:tName,tarif:v=>v?fmt(v)+' HTG':'',taux:v=>v?fmt(v)+' HTG':'',student:sName,course:cName,prof:tName,montant:v=>fmt(v)+' HTG',coef:v=>v};
 const cell=(k,v)=>FMT[k]?esc(FMT[k](v)):esc(v);
 const label=(n,k)=>S[n].f.find(x=>x[0]===k)[1];
 const opts=o=>(typeof o==='function'?o():o).map(x=>Array.isArray(x)?x:[x,x]);
 const isSel=t=>Array.isArray(t)||typeof t==='function';
 
-const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Finances'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['account','Mon compte'],['users','Utilisateurs'],['audit','Journal d’audit'],['backup','Données']];
+const NAV=[['dash','Accueil'],['students','Étudiants'],['staff','Personnel'],['courses','Cours'],['grades','Notes'],['bulletin','Bulletins'],['payments','Paiements étudiants'],['carnet','Carnets de paiement'],['fees','Tarifs et frais'],['income','Autres entrées'],['expenses','Dépenses'],['caisse','Caisse'],['budget','Budget'],['schedule','Horaires'],['calendar','Calendrier'],['staffpres','Présences personnel'],['payroll','Paie'],['admissions','Admissions'],['presences','Présences'],['stages','Stages'],['memoires','Mémoires'],['diplomes','Diplômes'],['account','Mon compte'],['users','Utilisateurs'],['audit','Journal d’audit'],['backup','Données']];
 let view='dash',bs='',bp=PER[0];
 
 function render(){
- $('#nav').innerHTML=NAV.filter(([k])=>k==='dash'||k==='account'||(k==='bulletin'?has('grades'):k==='backup'||k==='users'||k==='audit'?me.role==='directeur':has(k))).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
+ $('#nav').innerHTML=NAV.filter(([k])=>vis(k)).map(([k,l])=>`<button data-v="${k}" class="${k===view?'on':''}">${l}</button>`).join('');
  $('#ttl').textContent=(NAV.find(x=>x[0]===view)||[])[1]||'';
  const a=$('#app');
  if(view==='dash')a.innerHTML=dash();
  else if(S[view])a.innerHTML=list(view);
  else if(view==='bulletin')a.innerHTML=bulletin();
  else if(view==='account')a.innerHTML=accountView();
+ else if(VW[view])a.innerHTML=VW[view]();
  else if(view==='users')a.innerHTML=usersView();
  else if(view==='audit')a.innerHTML=auditView();
  else a.innerHTML=backup();
@@ -171,15 +186,15 @@ function dash(){
 }
 
 function list(n){
- const s=S[n],rows=DB[n];
+ const s=S[n],rows=s.sort?[...DB[n]].sort(s.sort):DB[n];
  const head=s.cols.map(k=>`<th>${esc(label(n,k))}</th>`).join('')+'<th></th>';
  const body=rows.map(r=>{
   const t=s.cols.map(k=>cell(k,r[k])).join(' ').toLowerCase();
   return `<tr data-t="${esc(t)}">${s.cols.map(k=>`<td>${cell(k,r[k])}</td>`).join('')}${can(n)?`<td class="act">${n==='admissions'&&r.decision==='Admis'?`<button class="btn sm" data-enr="${r.id}">Inscrire</button>`:''}<button class="btn alt sm" data-edit="${n}:${r.id}" title="Modifier">${IC.e}Modifier</button><button class="btn del sm" data-del="${n}:${r.id}" title="Supprimer">${IC.d}Supprimer</button></td>`:'<td></td>'}</tr>`}).join('');
- return `<h2>${esc(({students:'Étudiants',staff:'Personnel',courses:'Cours',grades:'Notes',payments:'Finances',admissions:'Admissions',presences:'Présences',stages:'Stages pédagogiques',memoires:'Mémoires',diplomes:'Diplômes'})[n])}</h2>
+ return `<h2>${esc(TT[n])}</h2>
  <div class="tools"><input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher">${can(n)?`<button class="btn" data-add="${n}">Ajouter</button>`:''}</div>
  ${rows.length?`<div class="wrap card" style="padding:0"><table><thead><tr>${head}</tr></thead><tbody id="tb">${body}</tbody></table></div>`:`<p class="empty">Aucun enregistrement. Touchez « Ajouter » pour créer ${/^[aeiouéÉ]/.test(s.one)?'un':'un'} ${esc(s.one)}.</p>`}
- ${n==='payments'&&rows.length?`<p><b>Total : ${fmt(rows.reduce((a,p)=>a+Number(p.montant),0))} HTG</b></p>`:''}`;
+ ${['payments','expenses','income'].includes(n)&&rows.length?`<p><b>Total : ${fmt(rows.reduce((a,p)=>a+Number(p.montant),0))} HTG</b></p>`:''}`;
 }
 
 function openForm(n,id){
@@ -247,6 +262,7 @@ document.addEventListener('click',e=>{
  else if(d.del){const [n,id]=d.del.split(':');del(n,id)}
  else if(d.enr)enroll(d.enr);
  else if('burger' in d)menu(!$('#nav').classList.contains('open'));
+ else if(d.pay)payStaff(d.pay);
  else if('login' in d)doAuth(0);
  else if('forgot' in d)forgot();
  else if('savenm' in d)saveName();
@@ -264,6 +280,10 @@ document.addEventListener('change',e=>{
  const d=e.target.dataset;
  if(d.ur){const v=e.target.value,nm=(USERS[d.ur]||{}).nom;set(ref(db,'users/'+d.ur+'/role'),v).then(()=>{log('Changement de rôle','Utilisateurs',nm+' → '+L[v]);loadUsers()}).catch(fail)}
  if(d.b==='s'){bs=e.target.value;render()}
+ if(d.b==='k'){ks=e.target.value;render()}
+ if(d.b==='cs'){cs=e.target.value;render()}
+ if(d.b==='m'){pm=e.target.value||pm;render()}
+ if(d.b==='cd'){cd=e.target.value||cd;render()}
  if(d.b==='p'){bp=e.target.value;render()}
  if('imp' in d){const f=e.target.files[0];if(!f)return;const r=new FileReader();
   r.onload=()=>{try{const o=JSON.parse(r.result);if(!confirm('Remplacer les données actuelles par cette sauvegarde ?'))return;COLS.forEach(k=>{const m={};(o[k]||[]).forEach(x=>m[x.id]=x);set(ref(db,'data/'+k),m).catch(fail)});log('Import','Données','Restauration d’une sauvegarde')}catch(x){alert('Fichier invalide.')}};r.readAsText(f)}
@@ -288,6 +308,88 @@ function auditView(){
  return `<h2>Journal d’audit</h2><div class="tools"><input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher"><button class="btn alt" data-v="audit">Actualiser</button></div>
  ${AUD.length?`<div class="wrap card" style="padding:0"><table><thead><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Module</th><th>Détail</th></tr></thead><tbody id="tb">${rows}</tbody></table></div><p class="empty">Les 200 dernières actions sont affichées.</p>`:'<p class="empty">Aucune action enregistrée.</p>'}`;
 }
+function ymNow(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}
+const NEED={bulletin:['grades'],carnet:['students','fees','payments'],caisse:['payments','income','expenses'],budget:['students','fees','payments','expenses'],calendar:['staff','schedule','staffpres','courses'],payroll:['staff','schedule','staffpres','courses','expenses']};
+const vis=k=>k==='dash'||k==='account'||(['backup','users','audit'].includes(k)?me.role==='directeur':(NEED[k]||[k]).every(has));
+const sm=(a,f)=>a.reduce((t,x)=>t+Number((f?f(x):x.montant)||0),0);
+const hrs=(a,b)=>{const m=t=>{const[x,y]=String(t||'0:0').split(':');return +x*60+ +y};return Math.max(0,(m(b)-m(a))/60)};
+const dow=d=>{const[y,m,j]=d.split('-').map(Number);return JN[new Date(y,m-1,j).getDay()]};
+const okS=x=>x==='Présent'||x==='Retard';
+function pay(t,ym){
+ const[Y,M]=ym.split('-').map(Number),n=new Date(Y,M,0).getDate(),mode=t.mode||'',taux=Number(t.taux)||0,rows=[],seen={};
+ const marks=DB.staffpres.filter(p=>p.staff===t.id&&String(p.date).slice(0,7)===ym),slots=DB.schedule.filter(x=>x.prof===t.id);
+ const st=(d,c)=>{const m=marks.filter(p=>p.date===d),k=m.find(p=>p.course&&p.course===c)||m.find(p=>!p.course);return k?k.statut:''};
+ let total=0;
+ for(let i=1;i<=n;i++){const d=ym+'-'+String(i).padStart(2,'0');
+  slots.filter(x=>x.jour===dow(d)).sort((a,b)=>a.debut>b.debut?1:-1).forEach(x=>{
+   const c=find('courses',x.course)||{},h=hrs(x.debut,x.fin),s=st(d,x.course);let a=0;
+   if(okS(s)){if(mode==='Heure')a=taux*h;else if(mode==='Cours')a=(Number(c.tarif)||0)*(c.unite==='Séance'?1:h);else if(mode==='Jour'&&!seen[d]){a=taux;seen[d]=1}}
+   total+=a;rows.push({d,j:dow(d),c:cName(x.course),cl:x.classe,hor:x.debut+' – '+x.fin,s,a})})}
+ if(!slots.length)marks.slice().sort((a,b)=>a.date>b.date?1:-1).forEach(p=>{const a=mode==='Jour'&&okS(p.statut)?taux:0;total+=a;rows.push({d:p.date,j:dow(p.date),c:'—',cl:'',hor:'',s:p.statut,a})});
+ if(mode==='Mois')total=taux;
+ return{rows,total,abs:rows.filter(r=>r.s==='Absent').length};
+}
+function payStaff(id){
+ const t=find('staff',id),r=pay(t,pm);
+ if(!(r.total>0)){alert('Aucun montant à payer pour ce mois.');return}
+ if(!confirm('Enregistrer le paiement de '+fmt(r.total)+' HTG à '+t.nom+' '+t.prenom+' ?'))return;
+ const rec={id:uid(),date:today(),categorie:'Salaire',description:'Salaire '+t.nom+' '+t.prenom+' — '+pm,montant:r.total,ref:id+'|'+pm};
+ DB.expenses.push(rec);put('expenses',rec);log('Paiement de salaire','expenses',rec);render();
+}
+const fd=d=>String(d).split('-').reverse().join('/');
+const MS=(v)=>`<div><label>Mois</label><input type="month" data-b="m" value="${pm}"></div>`;
+function calendarView(){
+ const t=find('staff',cs);
+ const h=`<h2>Calendrier</h2><div class="grid2 noprint"><div><label>Personnel</label><select data-b="cs"><option value="">Choisir</option>${stfOpts().map(([v,l])=>`<option value="${esc(v)}" ${v===cs?'selected':''}>${esc(l)}</option>`).join('')}</select></div>${MS()}</div>`;
+ if(!t)return h+'<p class="empty">Choisissez une personne.</p>';
+ const r=pay(t,pm);
+ const rows=r.rows.map(x=>`<tr><td>${fd(x.d)}</td><td>${x.j}</td><td>${esc(x.c)}</td><td>${esc(x.cl)}</td><td>${x.hor}</td><td class="${okS(x.s)?'ok':x.s==='Absent'?'ko':''}">${esc(x.s||'Non marqué')}</td><td>${x.a?fmt(x.a)+' HTG':'—'}</td></tr>`).join('');
+ return h+`<div class="card"><b>${esc(t.nom)} ${esc(t.prenom)}</b> · Mode : ${esc(t.mode||'non défini')}${t.mode&&t.mode!=='Cours'?' · '+fmt(t.taux)+' HTG':''}<br>Absences : ${r.abs} · <b>Total du mois : ${fmt(r.total)} HTG</b></div>`+(rows?`<div class="wrap card" style="padding:0"><table><thead><tr><th>Date</th><th>Jour</th><th>Cours</th><th>Classe</th><th>Horaire</th><th>Présence</th><th>Montant</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p class="empty">Aucune séance prévue. Ajoutez l’horaire dans « Horaires ».</p>');
+}
+function payrollView(){
+ let T=0;
+ const rows=DB.staff.map(t=>{const r=pay(t,pm),e=DB.expenses.find(x=>x.ref===t.id+'|'+pm);T+=r.total;
+  return `<tr><td>${esc(t.nom)} ${esc(t.prenom)}</td><td>${esc(t.fonction)}</td><td>${esc(t.mode||'—')}</td><td>${r.abs}</td><td>${fmt(r.total)} HTG</td><td>${e?`<span class="ok">Payé le ${fd(e.date)}</span>`:r.total>0&&can('expenses')?`<button class="btn sm" data-pay="${t.id}">Payer</button>`:'—'}</td></tr>`}).join('');
+ return `<h2>Paie</h2><div class="grid2 noprint">${MS()}</div><div class="wrap card" style="padding:0;margin-top:12px"><table><thead><tr><th>Nom</th><th>Fonction</th><th>Mode</th><th>Absences</th><th>Montant dû</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p><b>Masse salariale du mois : ${fmt(T)} HTG</b></p>`;
+}
+function carnetView(){
+ const st=find('students',ks);
+ const h=`<h2>Carnet de paiement</h2><div class="noprint"><label>Étudiant</label><select data-b="k"><option value="">Choisir</option>${stuOpts().map(([v,l])=>`<option value="${esc(v)}" ${v===ks?'selected':''}>${esc(l)}</option>`).join('')}</select></div>`;
+ if(!st)return h+'<p class="empty">Choisissez un étudiant.</p>';
+ if(!st.classe)return h+'<p class="empty">La classe de cet étudiant n’est pas renseignée (Étudiants → Modifier).</p>';
+ const fs=DB.fees.filter(f=>f.classe===st.classe),pays=DB.payments.filter(p=>p.student===st.id);
+ const due=t=>sm(fs.filter(f=>f.type===t)),paid=(t,m)=>sm(pays.filter(p=>p.motif===t&&(!m||p.mois===m)));
+ let D=0,R=0;
+ const line=(l,d,p)=>{D+=d;R+=Math.max(0,d-p);const z=d<=0?'—':p>=d?'<span class="ok">Acquitté</span>':p>0?'<span class="wa">Balance</span>':'<span class="ko">Dû</span>';return `<tr><td>${esc(l)}</td><td>${fmt(d)}</td><td>${fmt(p)}</td><td>${fmt(Math.max(0,d-p))}</td><td>${z}</td></tr>`};
+ const rows=MOIS.map(m=>line('Mensualité — '+m,due('Mensualité'),paid('Mensualité',m))).join('')+['Inscription','Stage','Autre'].filter(t=>due(t)>0||paid(t)>0).map(t=>line(t,due(t),paid(t))).join('');
+ const free=sm(pays.filter(p=>p.motif==='Mensualité'&&!p.mois));
+ return h+`<div class="card bul" style="margin-top:12px"><h3>${esc(st.nom)} ${esc(st.prenom)}</h3><p>Matricule ${esc(st.matricule)} · ${esc(st.classe)}</p>
+ <div class="wrap"><table><thead><tr><th>Rubrique</th><th>Dû</th><th>Payé</th><th>Reste</th><th>Statut</th></tr></thead><tbody>${rows}</tbody></table></div>
+ <p class="res">Total dû : <b>${fmt(D)} HTG</b> · Payé : <b>${fmt(sm(pays))} HTG</b> · Reste : <b>${fmt(R)} HTG</b></p>
+ ${free?`<p class="ko">Mensualités sans mois précisé : ${fmt(free)} HTG (non comptées ci-dessus).</p>`:''}
+ <button class="btn noprint" onclick="window.print()">Imprimer</button></div>`;
+}
+function caisseView(){
+ const d0=cd||today(),E=sm(DB.payments)+sm(DB.income),X=sm(DB.expenses);
+ const L2=[...DB.payments.filter(p=>p.date===d0).map(p=>['Entrée','Paiement — '+sName(p.student)+' ('+p.motif+(p.mois?' '+p.mois:'')+')',p.montant]),...DB.income.filter(x=>x.date===d0).map(x=>['Entrée',x.source+' — '+x.description,x.montant]),...DB.expenses.filter(x=>x.date===d0).map(x=>['Sortie',x.categorie+' — '+x.description,x.montant])];
+ const dE=sm(L2.filter(x=>x[0]==='Entrée'),x=>x[2]),dS=sm(L2.filter(x=>x[0]==='Sortie'),x=>x[2]);
+ return `<h2>Caisse</h2><div class="stats"><div class="stat"><b>${fmt(E-X)}</b><span>Solde de la caisse (HTG)</span></div><div class="stat"><b>${fmt(E)}</b><span>Total des entrées</span></div><div class="stat"><b>${fmt(X)}</b><span>Total des sorties</span></div></div>
+ <div class="card" style="margin-top:14px"><label>Journal du jour</label><input type="date" data-b="cd" value="${d0}">
+ ${L2.length?`<div class="wrap"><table><thead><tr><th>Type</th><th>Description</th><th>Montant</th></tr></thead><tbody>${L2.map(x=>`<tr><td class="${x[0]==='Entrée'?'ok':'ko'}">${x[0]}</td><td>${esc(x[1])}</td><td>${fmt(x[2])} HTG</td></tr>`).join('')}</tbody></table></div>`:'<p class="empty">Aucun mouvement ce jour.</p>'}
+ <p>Entrées : <b>${fmt(dE)}</b> · Sorties : <b>${fmt(dS)}</b> · Net du jour : <b>${fmt(dE-dS)} HTG</b></p></div>`;
+}
+function budgetView(){
+ let P=0,E=0;
+ const rows=CLS.map(c=>{const ss=DB.students.filter(s=>s.classe===c),fs=DB.fees.filter(f=>f.classe===c),g=t=>sm(fs.filter(f=>f.type===t));
+  const m=g('Mensualité'),i=g('Inscription'),k=g('Stage'),o=g('Autre'),an=m*MOIS.length+i+k+o,pr=an*ss.length,en=sm(DB.payments.filter(p=>ss.some(s=>s.id===p.student)));
+  P+=pr;E+=en;
+  return `<tr><td>${c}</td><td>${ss.length}</td><td>${fmt(m)}</td><td>${fmt(i)}</td><td>${fmt(k)}</td><td>${fmt(o)}</td><td>${fmt(an)}</td><td>${fmt(pr)}</td><td>${fmt(en)}</td><td>${fmt(Math.max(0,pr-en))}</td></tr>`}).join('');
+ const dep=sm(DB.expenses),sal=sm(DB.expenses.filter(x=>x.categorie==='Salaire')),oth=sm(DB.income),card=(v,l)=>`<div class="stat"><b>${fmt(v)}</b><span>${l}</span></div>`;
+ return `<h2>Budget de l’école</h2><p>Année scolaire de ${MOIS.length} mois (${MOIS[0]} à ${MOIS[MOIS.length-1]}). Montants en HTG.</p>
+ <div class="wrap card" style="padding:0"><table><thead><tr><th>Classe</th><th>Étudiants</th><th>Mensualité</th><th>Inscription</th><th>Stage</th><th>Autres</th><th>Total par étudiant</th><th>Total prévu</th><th>Encaissé</th><th>Reste</th></tr></thead><tbody>${rows}</tbody></table></div>
+ <div class="stats" style="margin-top:14px">${card(P,'Recettes prévues')}${card(E,'Encaissé (étudiants)')}${card(Math.max(0,P-E),'Reste à encaisser')}${card(dep,'Dépenses réalisées (dont salaires : '+fmt(sal)+')')}${card(E+oth-dep,'Solde de caisse')}${card(P+oth-dep,'Solde prévisionnel')}</div>`;
+}
+const VW={carnet:carnetView,caisse:caisseView,budget:budgetView,calendar:calendarView,payroll:payrollView};
 function showWho(){$('#who').innerHTML=`${esc(me.nom)} · ${L[me.role]||''} <button class="btn alt sm" data-out>Déconnexion</button>`}
 const MSG=(t,ok)=>{const m=$('#cmsg');if(m){m.textContent=t;m.className=ok?'ok':'ko'}};
 function accountView(){
